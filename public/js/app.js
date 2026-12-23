@@ -79,6 +79,9 @@
 
   /* ---------------- الحالة ---------------- */
   const state = { settings: null, categories: [], cart: store.get('cart_v1', []), products: new Map() };
+  const GRADES = [['primary-1','الصف الأول الابتدائي'],['primary-2','الصف الثاني الابتدائي'],['primary-3','الصف الثالث الابتدائي'],['primary-4','الصف الرابع الابتدائي'],['primary-5','الصف الخامس الابتدائي'],['primary-6','الصف السادس الابتدائي'],['prep-1','الصف الأول الإعدادي'],['prep-2','الصف الثاني الإعدادي'],['prep-3','الصف الثالث الإعدادي'],['secondary-1','الصف الأول الثانوي'],['secondary-2','الصف الثاني الثانوي'],['secondary-3','الصف الثالث الثانوي']];
+  const cartKey = (i) => `${i.id}__${i.sizeId || ''}`;
+  const itemMeta = (i) => [i.gradeLabel, i.sizeLabel ? `الحجم: ${i.sizeLabel}` : ''].filter(Boolean).join(' • ');
   const view = $('#view');
   let renderToken = 0;
   let leaveFns = [];
@@ -210,26 +213,27 @@
     save() { store.set('cart_v1', state.cart); renderCartUI(); },
     count() { return state.cart.reduce((a, i) => a + i.qty, 0); },
     subtotal() { return state.cart.reduce((a, i) => a + i.price * i.qty, 0); },
-    add(p, qty = 1) {
-      const it = state.cart.find((x) => x.id === p.id);
+    add(p, qty = 1, size = null) {
+      const sizeId = size ? size.id : '';
+      const it = state.cart.find((x) => x.id === p.id && (x.sizeId || '') === sizeId);
       const max = p.stock == null ? 99 : p.stock;
       if (it) it.qty = Math.min(it.qty + qty, max, 99);
-      else state.cart.push({ id: p.id, qty: Math.min(qty, max, 99), name: p.name, price: p.price, oldPrice: p.oldPrice, image: p.image || p.images?.[0] || '', slug: p.slug, author: p.author || '', stock: p.stock });
+      else state.cart.push({ id: p.id, sizeId, sizeLabel: size ? size.label : '', grade: p.grade || '', gradeLabel: p.gradeLabel || '', qty: Math.min(qty, max, 99), name: p.name, price: size ? size.price : p.price, oldPrice: size ? 0 : p.oldPrice, image: p.image || p.images?.[0] || '', slug: p.slug, author: p.author || '', stock: p.stock });
       cart.save();
       track('add_to_cart', { title: p.name, data: { id: p.id, name: p.name, qty } });
     },
-    set(id, qty) {
-      const it = state.cart.find((x) => x.id === id);
+    set(key, qty) {
+      const it = state.cart.find((x) => cartKey(x) === key);
       if (!it) return;
       const max = it.stock == null ? 99 : it.stock;
       it.qty = Math.max(1, Math.min(qty, max, 99));
       cart.save();
     },
-    remove(id) {
-      const it = state.cart.find((x) => x.id === id);
-      state.cart = state.cart.filter((x) => x.id !== id);
+    remove(key) {
+      const it = state.cart.find((x) => cartKey(x) === key);
+      state.cart = state.cart.filter((x) => cartKey(x) !== key);
       cart.save();
-      if (it) track('remove_from_cart', { title: it.name, data: { id, name: it.name } });
+      if (it) track('remove_from_cart', { title: it.name, data: { id: it.id, name: it.name } });
     },
     clear() { state.cart = []; cart.save(); },
     async refresh() {
@@ -240,7 +244,9 @@
         state.cart = state.cart.filter((i) => {
           const p = products.find((x) => x.id === i.id);
           if (!p || !p.available || !p.inStock) { removed++; return false; }
-          Object.assign(i, { name: p.name, price: p.price, oldPrice: p.oldPrice, image: p.image, slug: p.slug, author: p.author, stock: p.stock });
+          const size = p.sizes?.length ? p.sizes.find((s) => s.id === i.sizeId) : null;
+          if (p.sizes?.length && !size) { removed++; return false; }
+          Object.assign(i, { name: p.name, price: size ? size.price : p.price, oldPrice: size ? 0 : p.oldPrice, sizeLabel: size ? size.label : '', grade: p.grade || '', gradeLabel: p.gradeLabel || '', image: p.image, slug: p.slug, author: p.author, stock: p.stock });
           if (p.stock != null && i.qty > p.stock) i.qty = p.stock;
           return true;
         });
@@ -276,14 +282,15 @@
         <a href="/product/${enc(i.slug)}" data-link><img src="${esc(i.image || PLACEHOLDER)}" alt="" loading="lazy"></a>
         <div style="min-width:0">
           <a class="mc-name" href="/product/${enc(i.slug)}" data-link>${esc(i.name)}</a>
+          ${itemMeta(i) ? `<div class="mc-meta">${esc(itemMeta(i))}</div>` : ''}
           <div class="mc-price">${money(i.price)}</div>
           <div class="qty" style="margin-top:6px">
-            <button type="button" data-inc="${i.id}" aria-label="زيادة">${icon('plus', 'ico-sm')}</button>
+            <button type="button" data-inc="${cartKey(i)}" aria-label="زيادة">${icon('plus', 'ico-sm')}</button>
             <span>${i.qty}</span>
-            <button type="button" data-dec="${i.id}" aria-label="تقليل">${icon('minus', 'ico-sm')}</button>
+            <button type="button" data-dec="${cartKey(i)}" aria-label="تقليل">${icon('minus', 'ico-sm')}</button>
           </div>
         </div>
-        <button class="icon-btn mc-remove" type="button" data-remove="${i.id}" aria-label="حذف">${icon('trash', 'ico-sm')}</button>
+        <button class="icon-btn mc-remove" type="button" data-remove="${cartKey(i)}" aria-label="حذف">${icon('trash', 'ico-sm')}</button>
       </div>`).join('');
     const sub = cart.subtotal();
     foot.innerHTML = `${freeShipBar(sub)}
@@ -299,14 +306,15 @@
     const inc = e.target.closest('[data-inc]');
     const dec = e.target.closest('[data-dec]');
     const rem = e.target.closest('[data-remove]');
-    if (inc) { const it = state.cart.find((x) => x.id === inc.dataset.inc); if (it) { if (it.stock != null && it.qty >= it.stock) toast(`المتاح ${it.stock} فقط`, 'err'); cart.set(it.id, it.qty + 1); refreshCartViews(); } }
-    if (dec) { const it = state.cart.find((x) => x.id === dec.dataset.dec); if (it) { cart.set(it.id, it.qty - 1); refreshCartViews(); } }
+    if (inc) { const it = state.cart.find((x) => cartKey(x) === inc.dataset.inc); if (it) { if (it.stock != null && it.qty >= it.stock) toast(`المتاح ${it.stock} فقط`, 'err'); cart.set(cartKey(it), it.qty + 1); refreshCartViews(); } }
+    if (dec) { const it = state.cart.find((x) => cartKey(x) === dec.dataset.dec); if (it) { cart.set(cartKey(it), it.qty - 1); refreshCartViews(); } }
     if (rem) { cart.remove(rem.dataset.remove); refreshCartViews(); }
     const add = e.target.closest('[data-add]');
     if (add) {
       e.preventDefault();
       const p = state.products.get(add.dataset.add);
       if (!p) return;
+      if (p.sizes?.length) { toast('اختر حجم الكتاب الأول'); navigate(`/product/${enc(p.slug)}`); return; }
       cart.add(p, 1);
       const img = add.closest('.card')?.querySelector('.card-media img');
       flyToCart(img);
@@ -529,11 +537,12 @@
         <span class="quick"><span class="btn btn-sm btn-dark">عرض التفاصيل</span></span>
       </a>
       <div class="card-body">
-        ${p.category ? `<a class="card-cat" href="/category/${enc(p.category.slug)}">${esc(p.category.name)}</a>` : ''}
+        ${p.gradeLabel ? `<a class="card-cat" href="/shop?grade=${enc(p.grade)}">${esc(p.gradeLabel)}</a>` : p.category ? `<a class="card-cat" href="/category/${enc(p.category.slug)}">${esc(p.category.name)}</a>` : ''}
         <h3 class="card-title"><a href="${url}">${esc(p.name)}</a></h3>
         ${p.author ? `<p class="card-author">${esc(p.author)}</p>` : ''}
+        ${p.sizes?.length ? `<p class="card-author">${p.sizes.length} أحجام${p.supplements?.length ? ` • ${p.supplements.length} ملحق` : ''}</p>` : p.supplements?.length ? `<p class="card-author">${p.supplements.length} ملحق مع الكتاب</p>` : ''}
         <div class="card-foot">
-          <div class="price"><b>${money(p.price)}</b>${p.oldPrice > p.price ? `<s>${money(p.oldPrice)}</s>` : ''}</div>
+          <div class="price">${p.sizes?.length > 1 ? `<small class="from">يبدأ من</small>` : ''}<b>${money(p.price)}</b>${!p.sizes?.length && p.oldPrice > p.price ? `<s>${money(p.oldPrice)}</s>` : ''}</div>
           <button class="add-btn" type="button" data-add="${p.id}" aria-label="أضف ${esc(p.name)} للسلة" ${!p.inStock ? 'disabled' : ''}>${icon('bag')}</button>
         </div>
       </div>
@@ -695,15 +704,17 @@
     const params = new URLSearchParams(location.search);
     const q = params.get('q') || '';
     const sort = params.get('sort') || 'latest';
+    const grade = GRADES.some(([id]) => id === params.get('grade')) ? params.get('grade') : '';
     if (search) $('#searchInput').value = q;
     setView(`<div class="container page-hero"><div class="sk" style="height:46px;width:40%;margin-bottom:22px"></div>${skeletonGrid(8)}</div>`);
     let page = 1;
-    const qs = () => new URLSearchParams({ ...(category ? { category } : {}), ...(q ? { q } : {}), sort, page, limit: 20 }).toString();
+    const qs = () => new URLSearchParams({ ...(category ? { category } : {}), ...(grade ? { grade } : {}), ...(q ? { q } : {}), sort, page, limit: 20 }).toString();
     const data = await api(`/api/products?${qs()}`);
     if (isStale(token)) return;
     const cat = data.category;
     let title = 'كل الكتب';
-    if (cat) title = cat.name;
+    if (data.grade) title = `كتب ${data.grade.label}`;
+    else if (cat) title = cat.name;
     else if (search) title = q ? `نتائج البحث عن "${q}"` : 'البحث';
     else if (sort === 'sale') title = 'العروض والخصومات';
     else if (sort === 'bestsellers') title = 'الأكثر مبيعاً';
@@ -711,8 +722,10 @@
     const head = cat
       ? `<div class="cat-banner reveal"><div>${crumbs}<h1 class="page-title">${esc(cat.name)}</h1>${cat.description ? `<p class="page-desc">${esc(cat.description)}</p>` : ''}</div>${cat.image ? `<img src="${esc(cat.image)}" alt="">` : ''}</div>`
       : `${crumbs}<h1 class="page-title">${esc(title)}</h1>`;
-    const chips = `<div class="chips"><a class="chip ${!cat ? 'active' : ''}" href="/shop${sort !== 'latest' ? `?sort=${sort}` : ''}">الكل</a>${state.categories.map((c) => `<a class="chip ${cat && cat.id === c.id ? 'active' : ''}" href="/category/${enc(c.slug)}">${esc(c.name)}</a>`).join('')}</div>`;
+    const chips = `<div class="chips"><a class="chip ${!cat && !grade ? 'active' : ''}" href="/shop${sort !== 'latest' ? `?sort=${sort}` : ''}">الكل</a>${state.categories.map((c) => `<a class="chip ${cat && cat.id === c.id ? 'active' : ''}" href="/category/${enc(c.slug)}">${esc(c.name)}</a>`).join('')}</div>`;
+    const gradeChips = search ? '' : `<div class="chips grade-chips" aria-label="السنوات الدراسية">${GRADES.map(([id, label]) => `<a class="chip ${grade === id ? 'active' : ''}" href="/shop?grade=${id}${sort !== 'latest' ? `&sort=${sort}` : ''}">${label}</a>`).join('')}</div>`;
     setView(`<div class="container page-hero">${head}
+      ${gradeChips}
       <div class="toolbar">${search ? '' : chips}
         <span class="result-count">${data.total} كتاب</span>
         <div class="sort-wrap"><select class="select" id="sortSel" aria-label="ترتيب">${SORTS.map(([v, l]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -757,10 +770,12 @@
           <div class="main-img" id="mainImg">${p.discount ? `<span class="badge" dir="ltr">-${p.discount}%</span>` : ''}<img src="${esc(imgs[0])}" alt="${esc(p.name)}" fetchpriority="high"></div>
         </div>
         <div class="pinfo">
+          ${p.gradeLabel ? `<a class="cat-link" href="/shop?grade=${enc(p.grade)}">${esc(p.gradeLabel)}</a>` : ''}
           ${p.category ? `<a class="cat-link" href="/category/${enc(p.category.slug)}">${esc(p.category.name)}</a>` : ''}
           <h1>${esc(p.name)}</h1>
           ${p.author ? `<p class="author">تأليف: <b>${esc(p.author)}</b></p>` : ''}
-          <div class="pprice"><b>${money(p.price)}</b>${p.oldPrice > p.price ? `<s>${money(p.oldPrice)}</s><span class="save">وفّر ${money(p.oldPrice - p.price)}</span>` : ''}</div>
+          <div class="pprice" id="pPrice"><b>${money(p.sizes?.length ? p.sizes[0].price : p.price)}</b>${!p.sizes?.length && p.oldPrice > p.price ? `<s>${money(p.oldPrice)}</s><span class="save">وفّر ${money(p.oldPrice - p.price)}</span>` : ''}</div>
+          ${p.sizes?.length ? `<div class="size-picker"><span class="size-label">اختر الحجم</span><div class="size-opts" role="radiogroup" aria-label="حجم الكتاب">${p.sizes.map((s, i) => `<button type="button" class="size-opt ${i === 0 ? 'active' : ''}" data-size="${esc(s.id)}" role="radio" aria-checked="${i === 0}"><b>${esc(s.label)}</b><span>${money(s.price)}</span></button>`).join('')}</div></div>` : ''}
           <span class="stock ${p.inStock ? '' : 'no'}">${p.inStock ? (p.stock != null && p.stock <= 5 ? `متبقي ${p.stock} نسخ فقط — اطلب الآن` : 'متوفر في المخزون') : 'نفدت الكمية حالياً'}</span>
           <div class="buy-row" id="buyRow">
             <div class="qty qty-lg"><button type="button" id="qInc" aria-label="زيادة">${icon('plus')}</button><input id="qVal" type="number" inputmode="numeric" value="1" min="1" max="${p.stock ?? 99}" aria-label="الكمية"><button type="button" id="qDec" aria-label="تقليل">${icon('minus')}</button></div>
@@ -772,7 +787,8 @@
             <div>${icon('shield')}<span>نسخة أصلية مضمونة</span></div>
             <div>${icon('wallet')}<span>الدفع عبر المحفظة الإلكترونية وتأكيد الطلب على واتساب</span></div>
           </div>
-          ${p.publisher || p.pages || p.sku ? `<div class="pmeta">${p.publisher ? `<div><small>دار النشر</small><b>${esc(p.publisher)}</b></div>` : ''}${p.pages ? `<div><small>عدد الصفحات</small><b>${p.pages}</b></div>` : ''}${p.sku ? `<div><small>كود المنتج</small><b>${esc(p.sku)}</b></div>` : ''}</div>` : ''}
+          ${p.gradeLabel || p.publisher || p.pages || p.sku ? `<div class="pmeta">${p.gradeLabel ? `<div><small>السنة الدراسية</small><b>${esc(p.gradeLabel)}</b></div>` : ''}${p.publisher ? `<div><small>دار النشر</small><b>${esc(p.publisher)}</b></div>` : ''}${p.pages ? `<div><small>عدد الصفحات</small><b>${p.pages}</b></div>` : ''}${p.sku ? `<div><small>كود المنتج</small><b>${esc(p.sku)}</b></div>` : ''}</div>` : ''}
+          ${p.supplements?.length ? `<div class="desc supplements"><h2>ملاحق الكتاب</h2><ul>${p.supplements.map((s) => `<li><b>${esc(s.title)}</b>${s.description ? `<span>${esc(s.description)}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
           ${p.description ? `<div class="desc"><h2>عن الكتاب</h2><p>${esc(p.description)}</p></div>` : ''}
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             ${s.whatsapp ? `<a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="${esc(waLink(s.whatsapp, `استفسار عن كتاب: ${p.name}\n${location.href}`))}">${icon('chat', 'ico-sm')} اسأل عن الكتاب</a>` : ''}
@@ -782,7 +798,7 @@
       </div>
       ${related.length ? `<section class="section">${secHead('قد يعجبك أيضاً', 'كتب مشابهة اخترناها لك', p.category ? `/category/${enc(p.category.slug)}` : '/shop', `rail${railId + 1}`)}${productsBlock(related, 'carousel')}</section>` : ''}
     </div>
-    <div class="sticky-buy" id="stickyBuy"><div class="price"><b>${money(p.price)}</b>${p.oldPrice > p.price ? `<s>${money(p.oldPrice)}</s>` : ''}</div><button class="btn" id="stAdd" ${p.inStock ? '' : 'disabled'}>${icon('bag')} أضف للسلة</button></div>`, p.name);
+    <div class="sticky-buy" id="stickyBuy"><div class="price" id="stickyPrice"><b>${money(p.sizes?.length ? p.sizes[0].price : p.price)}</b>${!p.sizes?.length && p.oldPrice > p.price ? `<s>${money(p.oldPrice)}</s>` : ''}</div><button class="btn" id="stAdd" ${p.inStock ? '' : 'disabled'}>${icon('bag')} أضف للسلة</button></div>`, p.name);
     track('product', { title: p.name, data: { id: p.id, name: p.name } });
 
     const main = $('#mainImg');
@@ -804,11 +820,19 @@
     $('#qInc').addEventListener('click', () => { qv.value = (parseInt(qv.value, 10) || 1) + 1; clampQ(); });
     $('#qDec').addEventListener('click', () => { qv.value = (parseInt(qv.value, 10) || 1) - 1; clampQ(); });
     qv.addEventListener('change', clampQ);
+    let selectedSize = p.sizes?.length ? p.sizes[0] : null;
+    $$('.size-opt').forEach((b) => b.addEventListener('click', () => {
+      selectedSize = p.sizes.find((s) => s.id === b.dataset.size) || selectedSize;
+      $$('.size-opt').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-checked', x === b); });
+      const html = `<b>${money(selectedSize.price)}</b>`;
+      $('#pPrice').innerHTML = html;
+      const sp = $('#stickyPrice'); if (sp) sp.innerHTML = html;
+    }));
     const add = (go) => {
       clampQ();
-      const inCart = state.cart.find((x) => x.id === p.id)?.qty || 0;
+      const inCart = state.cart.filter((x) => x.id === p.id).reduce((a, x) => a + x.qty, 0);
       if (p.stock != null && inCart + Number(qv.value) > p.stock) { toast(`المتاح ${p.stock} نسخ فقط`, 'err'); if (!go) return; }
-      cart.add(p, Number(qv.value));
+      cart.add(p, Number(qv.value), selectedSize);
       if (go) return navigate('/checkout');
       flyToCart(mainImg);
       toast('تمت إضافة الكتاب إلى السلة', 'ok', { label: 'إتمام الطلب', fn: () => navigate('/checkout') });
@@ -848,10 +872,10 @@
       <div class="panel">
         ${state.cart.map((i) => `<div class="cart-row">
           <a href="/product/${enc(i.slug)}"><img src="${esc(i.image || PLACEHOLDER)}" alt=""></a>
-          <div style="min-width:0"><a href="/product/${enc(i.slug)}" style="font-weight:600;line-height:1.5;display:block">${esc(i.name)}</a>${i.author ? `<small style="color:var(--muted)">${esc(i.author)}</small>` : ''}<div style="color:var(--primary);font-weight:700;margin-top:4px">${money(i.price)}</div></div>
+          <div style="min-width:0"><a href="/product/${enc(i.slug)}" style="font-weight:600;line-height:1.5;display:block">${esc(i.name)}</a>${itemMeta(i) ? `<small style="color:var(--muted);display:block">${esc(itemMeta(i))}</small>` : i.author ? `<small style="color:var(--muted)">${esc(i.author)}</small>` : ''}<div style="color:var(--primary);font-weight:700;margin-top:4px">${money(i.price)}</div></div>
           <div class="r-end">
-            <div class="qty"><button type="button" data-inc="${i.id}" aria-label="زيادة">${icon('plus', 'ico-sm')}</button><span>${i.qty}</span><button type="button" data-dec="${i.id}" aria-label="تقليل">${icon('minus', 'ico-sm')}</button></div>
-            <button class="icon-btn mc-remove" data-remove="${i.id}" aria-label="حذف">${icon('trash', 'ico-sm')}</button>
+            <div class="qty"><button type="button" data-inc="${cartKey(i)}" aria-label="زيادة">${icon('plus', 'ico-sm')}</button><span>${i.qty}</span><button type="button" data-dec="${cartKey(i)}" aria-label="تقليل">${icon('minus', 'ico-sm')}</button></div>
+            <button class="icon-btn mc-remove" data-remove="${cartKey(i)}" aria-label="حذف">${icon('trash', 'ico-sm')}</button>
             <b>${money(i.price * i.qty)}</b>
           </div>
         </div>`).join('')}
@@ -915,7 +939,7 @@
   }
 
   function summaryHTML(q, items) {
-    return `<div class="sum-items">${items.map((i) => `<div class="sum-item"><div class="im"><img src="${esc(i.image || PLACEHOLDER)}" alt=""><span class="q">${i.qty}</span></div><span style="min-width:0;line-height:1.5">${esc(i.name)}</span><b>${money(i.price * i.qty)}</b></div>`).join('')}</div>
+    return `<div class="sum-items">${items.map((i) => `<div class="sum-item"><div class="im"><img src="${esc(i.image || PLACEHOLDER)}" alt=""><span class="q">${i.qty}</span></div><span style="min-width:0;line-height:1.5">${esc(i.name)}${itemMeta(i) ? `<small style="display:block;color:var(--muted)">${esc(itemMeta(i))}</small>` : ''}</span><b>${money(i.price * i.qty)}</b></div>`).join('')}</div>
       <div class="sum-row"><span>المجموع الفرعي</span><b>${money(q.subtotal)}</b></div>
       ${q.discount ? `<div class="sum-row" style="color:var(--ok)"><span>الخصم ${q.coupon ? `(${esc(q.coupon)})` : ''}</span><b style="color:var(--ok)">- ${money(q.discount)}</b></div>` : ''}
       <div class="sum-row"><span>الشحن ${q.zone ? `(${esc(q.zone)})` : ''}</span><b>${q.zone ? (q.freeShipping ? '<span style="color:var(--ok)">مجاني</span>' : money(q.shipping)) : '<span style="color:var(--muted);font-weight:400">اختر المحافظة</span>'}</b></div>
@@ -977,7 +1001,7 @@
     const quote = async () => {
       const zoneId = $('#f_zone').value;
       try {
-        const q = await api('/api/quote', { body: { items: state.cart.map((i) => ({ id: i.id, qty: i.qty })), zoneId, coupon } });
+        const q = await api('/api/quote', { body: { items: state.cart.map((i) => ({ id: i.id, sizeId: i.sizeId || '', qty: i.qty })), zoneId, coupon } });
         lastQuote = q;
         if ($('#coSum')) $('#coSum').innerHTML = summaryHTML(q, state.cart);
         return q;
@@ -1011,7 +1035,7 @@
       e.preventDefault();
       const c = readCustomer(form);
       if (!validateCustomer(form, c)) return;
-      const r = await submitOrder(form, $('#coSubmit'), { customer: c, items: state.cart.map((i) => ({ id: i.id, qty: i.qty })), coupon, source: 'store' });
+      const r = await submitOrder(form, $('#coSubmit'), { customer: c, items: state.cart.map((i) => ({ id: i.id, sizeId: i.sizeId || '', qty: i.qty })), coupon, source: 'store' });
       if (!r) return;
       cart.clear();
       store.set('coupon', '');
@@ -1034,7 +1058,7 @@
     if (c.notes) lines.push(`📝 ملاحظات: ${c.notes}`);
     lines.push('');
     lines.push('📚 الطلب:');
-    o.items.forEach((i, n) => lines.push(`${n + 1}) ${i.name} × ${i.qty} = ${nf.format(i.price * i.qty)} ${cur}`));
+    o.items.forEach((i, n) => lines.push(`${n + 1}) ${i.name}${i.sizeLabel ? ` — الحجم: ${i.sizeLabel}` : ''}${i.gradeLabel ? ` (${i.gradeLabel})` : ''} × ${i.qty} = ${nf.format(i.price * i.qty)} ${cur}${i.supplements?.length ? `\n   الملاحق: ${i.supplements.join('، ')}` : ''}`));
     lines.push('');
     lines.push(`المجموع: ${nf.format(o.subtotal)} ${cur}`);
     if (o.discount) lines.push(`الخصم${o.coupon ? ` (${o.coupon})` : ''}: -${nf.format(o.discount)} ${cur}`);
@@ -1174,7 +1198,8 @@
           ${p.category ? `<span class="kicker" style="color:var(--gold);font-weight:600">${esc(p.category.name)}${p.author ? ` • ${esc(p.author)}` : ''}</span>` : ''}
           <h1>${esc(L.headline || p.name)}</h1>
           <p class="sub">${esc(L.subheadline || p.description.slice(0, 220))}</p>
-          <div class="lp-price"><b>${money(p.price)}</b>${p.oldPrice > p.price ? `<s>${money(p.oldPrice)}</s><span class="save">خصم ${p.discount}%</span>` : ''}</div>
+          <div class="lp-price" id="lpPrice"><b>${money(p.sizes?.length ? p.sizes[0].price : p.price)}</b>${!p.sizes?.length && p.oldPrice > p.price ? `<s>${money(p.oldPrice)}</s><span class="save">خصم ${p.discount}%</span>` : ''}</div>
+          ${p.gradeLabel ? `<p class="sub" style="margin-top:8px">${esc(p.gradeLabel)}</p>` : ''}
           <div class="lp-cta"><a class="btn btn-gold btn-lg" href="#order" data-native>${esc(L.ctaText || 'اطلب الآن')} ${icon('arrowL')}</a>${state.settings.whatsapp ? `<a class="btn btn-light btn-lg" target="_blank" rel="noopener" href="${esc(waLink(state.settings.whatsapp, `استفسار عن: ${p.name}`))}">${waIcon()} استفسر</a>` : ''}</div>
           <div class="lp-badges"><span>${icon('truck', 'ico-sm')} شحن لكل المحافظات</span><span>${icon('shield', 'ico-sm')} نسخة أصلية</span><span>${icon('wallet', 'ico-sm')} دفع آمن</span></div>
         </div>
@@ -1183,6 +1208,7 @@
       ${bullets.length ? `<section class="section"><div class="container"><div class="sec-head"><div><h2>ليه تختار الكتاب ده؟</h2></div></div><div class="lp-bullets">${bullets.map((b, i) => `<div class="lp-bullet reveal" style="--d:${i}">${icon('check')}<span>${esc(b)}</span></div>`).join('')}</div></div></section>` : ''}
       <section class="section" id="order" style="scroll-margin-top:80px"><div class="container"><div class="lp-form-wrap">
         <div style="display:grid;gap:18px;min-width:0">
+          ${p.supplements?.length ? `<div class="desc supplements reveal"><h2>ملاحق الكتاب</h2><ul>${p.supplements.map((s) => `<li><b>${esc(s.title)}</b>${s.description ? `<span>${esc(s.description)}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
           ${p.description ? `<div class="desc reveal"><h2>عن الكتاب</h2><p>${esc(p.description)}</p></div>` : ''}
           ${imgs.length > 1 ? `<div class="lp-gallery reveal">${imgs.map((im) => `<img src="${esc(im)}" alt="" loading="lazy">`).join('')}</div>` : ''}
         </div>
@@ -1190,28 +1216,39 @@
           <h2>${icon('bag')} اطلب الآن</h2>
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;padding:12px;border-radius:14px;background:var(--surface-2)">
             <img src="${esc(imgs[0])}" alt="" style="width:54px;aspect-ratio:2/3;object-fit:cover;border-radius:8px">
-            <div style="flex:1;min-width:0"><b style="display:block;line-height:1.4">${esc(p.name)}</b><span style="color:var(--primary);font-weight:700">${money(p.price)}</span></div>
+            <div style="flex:1;min-width:0"><b style="display:block;line-height:1.4">${esc(p.name)}</b><span id="lpFormPrice" style="color:var(--primary);font-weight:700">${money(p.sizes?.length ? p.sizes[0].price : p.price)}</span></div>
             <div class="qty"><button type="button" id="lpInc" aria-label="زيادة">${icon('plus', 'ico-sm')}</button><span id="lpQty">1</span><button type="button" id="lpDec" aria-label="تقليل">${icon('minus', 'ico-sm')}</button></div>
           </div>
+          ${p.sizes?.length ? `<div class="size-picker" style="margin-bottom:16px"><span class="size-label">اختر الحجم</span><div class="size-opts" role="radiogroup" aria-label="حجم الكتاب">${p.sizes.map((s, i) => `<button type="button" class="size-opt ${i === 0 ? 'active' : ''}" data-lp-size="${esc(s.id)}" role="radio" aria-checked="${i === 0}"><b>${esc(s.label)}</b><span>${money(s.price)}</span></button>`).join('')}</div></div>` : ''}
           ${customerFields(saved)}
           <div id="lpSum" style="margin-top:16px"></div>
           <button class="btn btn-gold btn-lg btn-block" type="submit" id="lpSubmit" style="margin-top:14px" ${p.inStock ? '' : 'disabled'}>${p.inStock ? `${icon('lock')} تأكيد الطلب` : 'نفدت الكمية'}</button>
           <div class="secure">${icon('shield', 'ico-sm')} الدفع بعد تأكيد الطلب عبر ${esc(state.payMethod || 'المحفظة')}</div>
         </form>
       </div></div></section>
-      <div class="lp-sticky" id="lpSticky"><div class="price" style="flex-direction:column;gap:0"><b>${money(p.price)}</b>${p.oldPrice > p.price ? `<s>${money(p.oldPrice)}</s>` : ''}</div><a class="btn btn-gold" href="#order" data-native>${esc(L.ctaText || 'اطلب الآن')}</a></div>
+      <div class="lp-sticky" id="lpSticky"><div class="price" id="lpStickyPrice" style="flex-direction:column;gap:0"><b>${money(p.sizes?.length ? p.sizes[0].price : p.price)}</b>${!p.sizes?.length && p.oldPrice > p.price ? `<s>${money(p.oldPrice)}</s>` : ''}</div><a class="btn btn-gold" href="#order" data-native>${esc(L.ctaText || 'اطلب الآن')}</a></div>
     `, L.headline || p.name);
     const form = $('#lpForm');
     bindFieldClear(form);
     let qty = 1;
+    let selectedSize = p.sizes?.length ? p.sizes[0] : null;
     const max = p.stock ?? 99;
     const quote = async () => {
       $('#lpQty').textContent = qty;
       try {
-        const q = await api('/api/quote', { body: { items: [{ id: p.id, qty }], zoneId: $('#f_zone').value } });
+        const q = await api('/api/quote', { body: { items: [{ id: p.id, sizeId: selectedSize?.id || '', qty }], zoneId: $('#f_zone').value } });
         $('#lpSum').innerHTML = summaryHTML(q, []).replace('<div class="sum-items"></div>', '');
       } catch (_) { /* ignore */ }
     };
+    $$('[data-lp-size]').forEach((b) => b.addEventListener('click', () => {
+      selectedSize = p.sizes.find((s) => s.id === b.dataset.lpSize) || selectedSize;
+      $$('[data-lp-size]').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-checked', x === b); });
+      const html = `<b>${money(selectedSize.price)}</b>`;
+      $('#lpPrice').innerHTML = html;
+      $('#lpFormPrice').textContent = moneyTxt(selectedSize.price);
+      const sp = $('#lpStickyPrice'); if (sp) sp.innerHTML = html;
+      quote();
+    }));
     $('#lpInc').addEventListener('click', () => { qty = Math.min(qty + 1, max); quote(); });
     $('#lpDec').addEventListener('click', () => { qty = Math.max(qty - 1, 1); quote(); });
     $('#f_zone').addEventListener('change', quote);
@@ -1221,7 +1258,7 @@
       e.preventDefault();
       const c = readCustomer(form);
       if (!validateCustomer(form, c)) return;
-      const r = await submitOrder(form, $('#lpSubmit'), { customer: c, items: [{ id: p.id, qty }], source: 'landing' });
+      const r = await submitOrder(form, $('#lpSubmit'), { customer: c, items: [{ id: p.id, sizeId: selectedSize?.id || '', qty }], source: 'landing' });
       if (r) navigate(`/thanks/${r.id}?t=${r.token}`, { replace: true });
     });
     const sticky = $('#lpSticky');

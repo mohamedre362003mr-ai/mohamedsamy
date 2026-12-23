@@ -273,7 +273,12 @@ function cleanProduct(b, existing) {
   p.publisher = str(b.publisher, 120);
   p.pages = b.pages ? Math.max(num(b.pages), 0) : null;
   p.sku = str(b.sku, 60);
+  p.grade = S.gradeLabel(b.grade) ? b.grade : '';
+  p.sizes = S.normalizeSizes(b.sizes);
+  p.supplements = S.normalizeSupplements(b.supplements);
   p.price = Math.max(num(b.price), 0);
+  // سعر العرض الأساسي = أقل سعر حجم (للكروت والترتيب)، وسعر كل حجم محفوظ لوحده
+  if (p.sizes.length) p.price = Math.min(...p.sizes.map((s) => s.price));
   p.oldPrice = Math.max(num(b.oldPrice), 0);
   p.description = str(b.description, 8000);
   p.images = (Array.isArray(b.images) ? b.images : []).filter(isImageUrl).slice(0, 10);
@@ -294,7 +299,7 @@ function cleanProduct(b, existing) {
 
 router.get('/products', (req, res) => {
   const cats = S.catMap();
-  res.json({ products: D().products.slice().sort((a, b) => b.createdAt - a.createdAt).map((p) => ({ ...p, categoryName: cats.get(p.categoryId)?.name || '' })) });
+  res.json({ products: D().products.slice().sort((a, b) => b.createdAt - a.createdAt).map((p) => ({ ...p, grade: p.grade || '', gradeLabel: S.gradeLabel(p.grade), sizes: S.normalizeSizes(p.sizes), supplements: S.normalizeSupplements(p.supplements), categoryName: cats.get(p.categoryId)?.name || '' })) });
 });
 router.post('/products', (req, res) => {
   const b = req.body || {};

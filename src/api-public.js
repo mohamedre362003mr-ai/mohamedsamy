@@ -63,6 +63,7 @@ router.get('/products', (req, res) => {
     if (!category) return res.status(404).json({ error: 'القسم غير موجود' });
     list = list.filter((p) => p.categoryId === category.id);
   }
+  if (req.query.grade && S.gradeLabel(String(req.query.grade))) list = list.filter((p) => p.grade === String(req.query.grade));
   if (req.query.q) list = S.searchProducts(list, String(req.query.q).slice(0, 100));
   list = S.sortProducts(list, req.query.sort);
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 60);
@@ -71,6 +72,8 @@ router.get('/products', (req, res) => {
   res.json({
     total, page, pages: Math.max(Math.ceil(total / limit), 1),
     category: category && { id: category.id, name: category.name, slug: category.slug, description: category.description, image: category.image },
+    grade: S.gradeLabel(String(req.query.grade || '')) ? { id: String(req.query.grade), label: S.gradeLabel(String(req.query.grade)) } : null,
+    grades: S.GRADES.map(([id, label]) => ({ id, label, count: S.activeProducts().filter((p) => p.grade === id).length })),
     products: list.slice((page - 1) * limit, page * limit).map((p) => S.publicProduct(p, cats)),
   });
 });
@@ -79,8 +82,8 @@ router.get('/products/:slug', (req, res) => {
   const p = S.activeProducts().find((x) => x.slug === req.params.slug || x.id === req.params.slug);
   if (!p) return res.status(404).json({ error: 'المنتج غير موجود' });
   const cats = S.catMap();
-  let related = S.activeProducts().filter((x) => x.id !== p.id && x.categoryId === p.categoryId);
-  if (related.length < 4) related = related.concat(S.sortProducts(S.activeProducts().filter((x) => x.id !== p.id && x.categoryId !== p.categoryId), 'bestsellers'));
+  let related = S.activeProducts().filter((x) => x.id !== p.id && ((p.grade && x.grade === p.grade) || x.categoryId === p.categoryId));
+  if (related.length < 4) related = related.concat(S.sortProducts(S.activeProducts().filter((x) => x.id !== p.id && !related.includes(x)), 'bestsellers'));
   const out = S.publicProduct(p, cats);
   out.landing = p.landing || {};
   res.json({ product: out, related: related.slice(0, 10).map((x) => S.publicProduct(x, cats)) });

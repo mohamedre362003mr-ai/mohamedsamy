@@ -4,6 +4,37 @@ const db = require('./db');
 
 const D = () => db.get();
 
+/* السنوات الدراسية الـ12: من أولى ابتدائي لثالثة ثانوي */
+const GRADES = [
+  ['primary-1', 'الصف الأول الابتدائي'], ['primary-2', 'الصف الثاني الابتدائي'],
+  ['primary-3', 'الصف الثالث الابتدائي'], ['primary-4', 'الصف الرابع الابتدائي'],
+  ['primary-5', 'الصف الخامس الابتدائي'], ['primary-6', 'الصف السادس الابتدائي'],
+  ['prep-1', 'الصف الأول الإعدادي'], ['prep-2', 'الصف الثاني الإعدادي'], ['prep-3', 'الصف الثالث الإعدادي'],
+  ['secondary-1', 'الصف الأول الثانوي'], ['secondary-2', 'الصف الثاني الثانوي'], ['secondary-3', 'الصف الثالث الثانوي'],
+];
+const gradeLabel = (g) => (GRADES.find(([id]) => id === g) || [])[1] || '';
+const cleanText = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
+const cleanId = (v, fallback) => (/^[a-z0-9_-]{1,40}$/i.test(String(v || '')) ? String(v) : fallback);
+
+/* أحجام الكتاب: كل حجم له اسم وسعر. منتج بدون أحجام = السعر الأساسي كما كان */
+function normalizeSizes(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).slice(0, 10).map((s, i) => {
+    let id = cleanId(s && s.id, `size-${i + 1}`);
+    while (seen.has(id)) id = `${id}-${i + 1}`;
+    seen.add(id);
+    return { id, label: cleanText(s && s.label, 80), price: Math.max(Number(s && s.price) || 0, 0) };
+  }).filter((s) => s.label);
+}
+/* ملاحق الكتاب: عنوان ووصف اختياري، يضيفها الأدمن وتظهر مع الكتاب */
+function normalizeSupplements(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 30).map((s, i) => ({
+    id: cleanId(s && s.id, `sup-${i + 1}`),
+    title: cleanText(s && s.title, 160),
+    description: cleanText(s && s.description, 600),
+  })).filter((s) => s.title);
+}
+
 function catMap() {
   const m = new Map();
   for (const c of D().categories) m.set(c.id, c);
@@ -23,6 +54,10 @@ function publicProduct(p, cats = catMap()) {
     sku: p.sku || '',
     price: p.price,
     oldPrice: p.oldPrice || 0,
+    grade: gradeLabel(p.grade) ? p.grade : '',
+    gradeLabel: gradeLabel(p.grade),
+    sizes: normalizeSizes(p.sizes),
+    supplements: normalizeSupplements(p.supplements),
     discount,
     description: p.description || '',
     images: p.images || [],
@@ -67,7 +102,7 @@ function searchProducts(list, q) {
   if (!n) return list;
   const terms = n.split(/\s+/);
   return list.filter((p) => {
-    const hay = normalizeArabic(`${p.name} ${p.author} ${p.publisher} ${p.sku} ${p.description}`);
+    const hay = normalizeArabic(`${p.name} ${p.author} ${p.publisher} ${p.sku} ${p.description} ${gradeLabel(p.grade)}`);
     return terms.every((t) => hay.includes(t));
   });
 }
@@ -129,12 +164,18 @@ function priceOrder({ items, zoneId, coupon }) {
   const errors = [];
   const lines = [];
   const prods = D().products;
+  const wanted = {};
+  for (const it of Array.isArray(items) ? items.slice(0, 50) : []) wanted[it.id] = (wanted[it.id] || 0) + Math.min(Math.max(parseInt(it.qty, 10) || 1, 1), 99);
   for (const it of Array.isArray(items) ? items.slice(0, 50) : []) {
     const p = prods.find((x) => x.id === it.id);
     const qty = Math.min(Math.max(parseInt(it.qty, 10) || 1, 1), 99);
     if (!p || !p.active) { errors.push('أحد المنتجات لم يعد متاحاً'); continue; }
-    if (p.stock != null && p.stock < qty) { errors.push(`الكمية المتاحة من "${p.name}" هي ${p.stock} فقط`); continue; }
-    lines.push({ productId: p.id, name: p.name, slug: p.slug, author: p.author || '', image: (p.images || [])[0] || '', price: p.price, qty, total: p.price * qty });
+    if (p.stock != null && p.stock < (wanted[p.id] || qty)) { errors.push(`الكمية المتاحة من "${p.name}" هي ${p.stock} فقط`); continue; }
+    const sizes = normalizeSizes(p.sizes);
+    const size = sizes.length ? sizes.find((s) => s.id === it.sizeId) : null;
+    if (sizes.length && !size) { errors.push(`اختر حجم "${p.name}"`); continue; }
+    const price = size ? size.price : p.price;
+    lines.push({ productId: p.id, name: p.name, slug: p.slug, author: p.author || '', image: (p.images || [])[0] || '', grade: p.grade || '', gradeLabel: gradeLabel(p.grade), sizeId: size ? size.id : '', sizeLabel: size ? size.label : '', supplements: normalizeSupplements(p.supplements).map((s) => s.title), price, qty, total: price * qty });
   }
   const subtotal = lines.reduce((s, l) => s + l.total, 0);
   const cp = findCoupon(coupon);
@@ -150,4 +191,4 @@ function priceOrder({ items, zoneId, coupon }) {
   };
 }
 
-module.exports = { publicProduct, activeProducts, sortProducts, searchProducts, resolveSection, catMap, findCoupon, couponDiscount, priceOrder, normalizeArabic };
+module.exports = { GRADES, gradeLabel, normalizeSizes, normalizeSupplements, publicProduct, activeProducts, sortProducts, searchProducts, resolveSection, catMap, findCoupon, couponDiscount, priceOrder, normalizeArabic };

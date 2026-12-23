@@ -354,3 +354,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
   .print-area { position: absolute; inset: 0; padding: 20px; }
   .no-print { display: none !important; }
 }
+
+/* أحجام وملاحق الكتاب في نموذج المنتج */
+.dyn-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: 12px; align-items: end; }
+.dyn-row .dyn-del { margin-bottom: 2px; }
+@media (max-width: 560px) { .dyn-row { grid-template-columns: minmax(0,1fr) auto; } .dyn-row .field:first-child { grid-column: 1 / -1; } }

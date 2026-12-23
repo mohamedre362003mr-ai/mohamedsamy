@@ -80,6 +80,8 @@
   const icon = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
   const MARK = '<svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true"><path d="M10 18q11-5 22 0v30q-11-5-22 0z" fill="#e2b86b"/><path d="M54 18q-11-5-22 0v30q11-5 22 0z" fill="#f4dfb4"/></svg>';
 
+  const GRADES = [['primary-1','الصف الأول الابتدائي'],['primary-2','الصف الثاني الابتدائي'],['primary-3','الصف الثالث الابتدائي'],['primary-4','الصف الرابع الابتدائي'],['primary-5','الصف الخامس الابتدائي'],['primary-6','الصف السادس الابتدائي'],['prep-1','الصف الأول الإعدادي'],['prep-2','الصف الثاني الإعدادي'],['prep-3','الصف الثالث الإعدادي'],['secondary-1','الصف الأول الثانوي'],['secondary-2','الصف الثاني الثانوي'],['secondary-3','الصف الثالث الثانوي']];
+  const gradeLabel = (g) => (GRADES.find(([id]) => id === g) || [])[1] || '';
   const STATUS = { new: 'جديد', confirmed: 'تم التأكيد', processing: 'قيد التجهيز', shipped: 'تم الشحن', delivered: 'تم التسليم', cancelled: 'ملغي' };
   const statusBadge = (s) => `<span class="badge st-${s}">${STATUS[s] || s}</span>`;
 
@@ -494,7 +496,7 @@
             ${o.receipt ? `<a href="${esc(o.receipt)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:12px"><img class="receipt-img" src="${esc(o.receipt)}" alt="إيصال الدفع"></a>` : '<p class="muted small" style="margin-top:10px">لم يتم رفع صورة إيصال من الموقع (قد يكون أرسلها على واتساب).</p>'}
           </div>
         </div>
-        <div class="card"><div class="card-head"><h3 style="font-size:15px">المنتجات</h3></div><div class="order-items" style="padding:0 20px">${o.items.map((i) => `<div class="list-row"><img src="${esc(i.image)}" alt=""><div class="t"><b>${esc(i.name)}</b><small>${money(i.price)} × ${i.qty}</small></div><b>${money(i.total)}</b></div>`).join('')}</div>
+        <div class="card"><div class="card-head"><h3 style="font-size:15px">المنتجات</h3></div><div class="order-items" style="padding:0 20px">${o.items.map((i) => `<div class="list-row"><img src="${esc(i.image)}" alt=""><div class="t"><b>${esc(i.name)}</b><small>${i.sizeLabel ? `الحجم: ${esc(i.sizeLabel)} • ` : ''}${i.gradeLabel ? `${esc(i.gradeLabel)} • ` : ''}${money(i.price)} × ${i.qty}${i.supplements?.length ? `<br>الملاحق: ${esc(i.supplements.join('، '))}` : ''}</small></div><b>${money(i.total)}</b></div>`).join('')}</div>
           <div class="card-pad" style="border-top:1px solid var(--line);display:grid;gap:6px">
             <div class="row"><span>المجموع</span><span class="spacer"></span><b>${money(o.subtotal)}</b></div>
             ${o.discount ? `<div class="row" style="color:var(--ok)"><span>خصم ${esc(o.coupon)}</span><span class="spacer"></span><b>- ${money(o.discount)}</b></div>` : ''}
@@ -636,21 +638,21 @@
     state.categories = c.categories;
     state.products = p.products;
   }
-  let prodFilter = { q: '', cat: '' };
+  let prodFilter = { q: '', cat: '', grade: '' };
   async function pageProducts() {
-    page('المنتجات', `<div class="stack"><div class="row"><div class="search-in">${icon('search')}<input class="input" id="pq" placeholder="بحث باسم الكتاب أو المؤلف" value="${esc(prodFilter.q)}"></div><select class="input" id="pc" style="width:auto;min-width:160px"><option value="">كل الأقسام</option></select></div><div class="card" id="pBox"><div class="empty"><span class="spin dark"></span></div></div></div>`,
+    page('المنتجات', `<div class="stack"><div class="row"><div class="search-in">${icon('search')}<input class="input" id="pq" placeholder="بحث باسم الكتاب أو المؤلف" value="${esc(prodFilter.q)}"></div><select class="input" id="pc" style="width:auto;min-width:160px"><option value="">كل الأقسام</option></select><select class="input" id="pg" style="width:auto;min-width:180px"><option value="">كل السنوات الدراسية</option>${GRADES.map(([id,label]) => `<option value="${id}" ${prodFilter.grade === id ? 'selected' : ''}>${label}</option>`).join('')}</select></div><div class="card" id="pBox"><div class="empty"><span class="spin dark"></span></div></div></div>`,
       `<a class="btn btn-sm" href="#/products/new">${icon('plus', 'ico-sm')} إضافة منتج</a>`);
     await loadCatalog();
     $('#pc').innerHTML += state.categories.map((c) => `<option value="${c.id}" ${prodFilter.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
     const render = () => {
       const q = prodFilter.q.toLowerCase();
-      const list = state.products.filter((p) => (!prodFilter.cat || p.categoryId === prodFilter.cat) && (!q || `${p.name} ${p.author} ${p.sku}`.toLowerCase().includes(q)));
+      const list = state.products.filter((p) => (!prodFilter.cat || p.categoryId === prodFilter.cat) && (!prodFilter.grade || p.grade === prodFilter.grade) && (!q || `${p.name} ${p.author} ${p.sku} ${gradeLabel(p.grade)}`.toLowerCase().includes(q)));
       const box = $('#pBox');
       box.innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl rt"><thead><tr><th></th><th>المنتج</th><th>القسم</th><th>السعر</th><th>المخزون</th><th>المبيعات</th><th>ظاهر</th><th>مميز</th><th></th></tr></thead><tbody>${list.map((p) => `<tr data-id="${p.id}">
         <td class="hide-m"><img class="thumb" src="${esc(p.images[0] || '/img/placeholder.svg')}" alt=""></td>
         <td class="c-full"><a href="#/products/${p.id}" class="name">${esc(p.name)}</a><div class="small muted">${esc(p.author)}</div></td>
-        <td class="hide-m">${esc(p.categoryName || '—')}</td>
-        <td data-label="السعر"><b>${money(p.price)}</b>${p.oldPrice > p.price ? ` <s class="small muted">${nf.format(p.oldPrice)}</s>` : ''}</td>
+        <td class="hide-m">${esc(p.categoryName || '—')}${p.grade ? `<div class="small muted">${esc(gradeLabel(p.grade))}</div>` : ''}</td>
+        <td data-label="السعر"><b>${money(p.price)}</b>${p.oldPrice > p.price ? ` <s class="small muted">${nf.format(p.oldPrice)}</s>` : ''}${p.sizes?.length ? `<div class="small muted">${p.sizes.map((s) => `${esc(s.label)}: ${money(s.price)}`).join(' • ')}</div>` : ''}${p.supplements?.length ? `<div class="small muted">${p.supplements.length} ملحق</div>` : ''}</td>
         <td data-label="المخزون">${p.stock == null ? '<span class="muted">غير محدود</span>' : p.stock <= 0 ? '<span class="badge st-new">نفد</span>' : p.stock}</td>
         <td class="hide-m">${p.sold || 0}</td>
         <td data-label="ظاهر"><label class="switch"><input type="checkbox" data-tg="active" ${p.active ? 'checked' : ''}><span class="tr"></span></label></td>
@@ -674,6 +676,7 @@
     let t;
     $('#pq').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { prodFilter.q = e.target.value.trim(); render(); }, 200); });
     $('#pc').addEventListener('change', (e) => { prodFilter.cat = e.target.value; render(); });
+    $('#pg').addEventListener('change', (e) => { prodFilter.grade = e.target.value; render(); });
     render();
   }
 
@@ -682,8 +685,10 @@
     await loadCatalog();
     const p = id ? state.products.find((x) => x.id === id) : null;
     if (id && !p) { location.hash = '#/products'; return; }
-    const v = p ? clone(p) : { name: '', author: '', publisher: '', pages: '', sku: '', price: '', oldPrice: '', description: '', images: [], categoryId: state.categories[0]?.id || '', stock: '', featured: false, active: true, landing: { enabled: true, headline: '', subheadline: '', bullets: ['طبعة أصلية فاخرة', 'شحن سريع لكل المحافظات', 'الدفع بعد التأكيد عبر المحفظة'], ctaText: 'اطلب نسختك الآن' } };
+    const v = p ? clone(p) : { name: '', author: '', publisher: '', pages: '', sku: '', price: '', oldPrice: '', description: '', images: [], categoryId: state.categories[0]?.id || '', grade: '', sizes: [], supplements: [], stock: '', featured: false, active: true, landing: { enabled: true, headline: '', subheadline: '', bullets: ['طبعة أصلية فاخرة', 'شحن سريع لكل المحافظات', 'الدفع بعد التأكيد عبر المحفظة'], ctaText: 'اطلب نسختك الآن' } };
     const L = v.landing || {};
+    const sizeRows = (Array.isArray(v.sizes) && v.sizes.length ? clone(v.sizes) : [{ label: '', price: '' }, { label: '', price: '' }]);
+    const supRows = (Array.isArray(v.supplements) ? clone(v.supplements) : []);
     const c = page(p ? `تعديل: ${p.name}` : 'منتج جديد', `<form id="pf" class="stack" novalidate>
       <div><a class="btn btn-ghost btn-sm" href="#/products">${icon('right', 'ico-sm')} كل المنتجات</a></div>
       <div class="cols-main">
@@ -695,6 +700,18 @@
             <div class="field full"><label>وصف الكتاب</label><textarea class="input" name="description" style="min-height:150px">${esc(v.description)}</textarea></div>
           </div></div>
           <div class="card card-pad stack"><h3 style="font-size:15px">صور المنتج</h3><div id="imgBox"></div><p class="small muted">أول صورة هي الصورة الرئيسية. تقدر ترفع أكتر من صورة وترتبهم.</p></div>
+          <div class="card card-pad stack">
+            <h3 style="font-size:15px">أحجام الكتاب وأسعارها</h3>
+            <p class="small muted">لو الكتاب له حجمين (أو أكتر) اكتب اسم كل حجم وسعره، والعميل هيختار الحجم والسعر هيتغير معاه. سيبها فاضية لو الكتاب بسعر واحد زي ما هو.</p>
+            <div id="sizeBox" class="stack"></div>
+            <div><button type="button" class="btn btn-ghost btn-sm" id="addSize">${icon('plus', 'ico-sm')} إضافة حجم</button></div>
+          </div>
+          <div class="card card-pad stack">
+            <h3 style="font-size:15px">ملاحق الكتاب</h3>
+            <p class="small muted">أضف ملاحق الكتاب هنا (اسم الملحق ووصف اختياري)، وهتظهر للعميل في صفحة الكتاب. تقدر تضيفها أو تعدلها في أي وقت.</p>
+            <div id="supBox" class="stack"></div>
+            <div><button type="button" class="btn btn-ghost btn-sm" id="addSup">${icon('plus', 'ico-sm')} إضافة ملحق</button></div>
+          </div>
           <div class="card card-pad stack">
             <div class="row"><h3 style="font-size:15px;flex:1">صفحة الهبوط للمنتج</h3><label class="switch"><input type="checkbox" name="lp_enabled" ${L.enabled !== false ? 'checked' : ''}><span class="tr"></span> مفعلة</label></div>
             <p class="small muted">صفحة مخصصة للإعلانات فيها المنتج وفورم طلب مباشر.${p ? ` الرابط: <a class="ltr" target="_blank" rel="noopener" href="/lp/${enc(p.slug)}" style="color:var(--primary)">${esc(location.origin)}/lp/${esc(p.slug)}</a> <button type="button" class="btn btn-ghost btn-sm" id="cpLp">${icon('copy', 'ico-sm')} نسخ</button>` : ' سيظهر الرابط بعد الحفظ.'}</p>
@@ -712,9 +729,10 @@
             <label class="switch"><input type="checkbox" name="featured" ${v.featured ? 'checked' : ''}><span class="tr"></span> منتج مميز (اختيارات المحررين)</label>
           </div>
           <div class="card card-pad stack">
+            <div class="field"><label>السنة الدراسية</label><select class="input" name="grade"><option value="">بدون سنة دراسية</option>${GRADES.map(([id,label]) => `<option value="${id}" ${id === v.grade ? 'selected' : ''}>${label}</option>`).join('')}</select><span class="hint">من أولى ابتدائي لثالثة ثانوي — العميل يقدر يفلتر الكتب بالسنة</span></div>
             <div class="field"><label>القسم</label><div class="row" style="flex-wrap:nowrap"><select class="input" name="categoryId"><option value="">بدون قسم</option>${state.categories.map((x) => `<option value="${x.id}" ${x.id === v.categoryId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select><button type="button" class="btn btn-ghost" id="quickCat" title="قسم جديد">${icon('plus', 'ico-sm')}</button></div></div>
             <div class="form-grid">
-              <div class="field"><label>السعر *</label><div class="input-group"><input class="input" name="price" type="number" min="0" step="0.5" inputmode="decimal" value="${esc(v.price)}" required><span class="addon">${esc(cur())}</span></div></div>
+              <div class="field"><label>السعر *</label><div class="input-group"><input class="input" name="price" type="number" min="0" step="0.5" inputmode="decimal" value="${esc(v.price)}"><span class="addon">${esc(cur())}</span></div><span class="hint">لو كتبت أحجام، السعر الأساسي هيبقى أقل سعر حجم تلقائياً</span></div>
               <div class="field"><label>السعر قبل الخصم</label><div class="input-group"><input class="input" name="oldPrice" type="number" min="0" step="0.5" inputmode="decimal" value="${esc(v.oldPrice || '')}"><span class="addon">${esc(cur())}</span></div></div>
             </div>
             <div class="form-grid">
@@ -730,6 +748,33 @@
     </form>`);
     const up = uploader({ spec: 'product', value: v.images, multiple: true, onChange: () => { dirty = true; } });
     $('#imgBox', c).appendChild(up.el);
+    const drawSizes = () => {
+      $('#sizeBox', c).innerHTML = sizeRows.map((s, i) => `<div class="dyn-row" data-size="${i}">
+        <div class="field"><label>اسم الحجم ${i + 1}</label><input class="input" data-sf="label" value="${esc(s.label || '')}" placeholder="مثال: الحجم الكبير"></div>
+        <div class="field"><label>سعر الحجم</label><div class="input-group"><input class="input" data-sf="price" type="number" min="0" step="0.5" inputmode="decimal" value="${esc(s.price ?? '')}" placeholder="مثال: 80"><span class="addon">${esc(cur())}</span></div></div>
+        <button type="button" class="icon-btn danger dyn-del" data-del-size="${i}" title="حذف الحجم" aria-label="حذف الحجم">${icon('trash')}</button>
+      </div>`).join('');
+      $$('#sizeBox [data-size]', c).forEach((row) => {
+        const i = Number(row.dataset.size);
+        $$('[data-sf]', row).forEach((inp) => inp.addEventListener('input', () => { sizeRows[i][inp.dataset.sf] = inp.value; dirty = true; }));
+      });
+      $$('#sizeBox [data-del-size]', c).forEach((b) => b.addEventListener('click', () => { sizeRows.splice(Number(b.dataset.delSize), 1); dirty = true; drawSizes(); }));
+    };
+    const drawSups = () => {
+      $('#supBox', c).innerHTML = supRows.length ? supRows.map((s, i) => `<div class="dyn-row dyn-row-sup" data-sup="${i}">
+        <div class="field"><label>اسم الملحق ${i + 1}</label><input class="input" data-sf="title" value="${esc(s.title || '')}" placeholder="مثال: ملحق التدريبات"></div>
+        <div class="field"><label>وصف الملحق (اختياري)</label><input class="input" data-sf="description" value="${esc(s.description || '')}" placeholder="وصف قصير يظهر للعميل"></div>
+        <button type="button" class="icon-btn danger dyn-del" data-del-sup="${i}" title="حذف الملحق" aria-label="حذف الملحق">${icon('trash')}</button>
+      </div>`).join('') : '<p class="small muted">لا توجد ملاحق بعد — اضغط «إضافة ملحق» لما تجهزها.</p>';
+      $$('#supBox [data-sup]', c).forEach((row) => {
+        const i = Number(row.dataset.sup);
+        $$('[data-sf]', row).forEach((inp) => inp.addEventListener('input', () => { supRows[i][inp.dataset.sf] = inp.value; dirty = true; }));
+      });
+      $$('#supBox [data-del-sup]', c).forEach((b) => b.addEventListener('click', () => { supRows.splice(Number(b.dataset.delSup), 1); dirty = true; drawSups(); }));
+    };
+    drawSizes(); drawSups();
+    $('#addSize', c).addEventListener('click', () => { sizeRows.push({ label: '', price: '' }); dirty = true; drawSizes(); $('#sizeBox [data-size]:last-child input', c)?.focus(); });
+    $('#addSup', c).addEventListener('click', () => { supRows.push({ title: '', description: '' }); dirty = true; drawSups(); $('#supBox [data-sup]:last-child input', c)?.focus(); });
     const f = $('#pf', c);
     f.addEventListener('input', () => { dirty = true; });
     $('#cpLp', c)?.addEventListener('click', () => { navigator.clipboard?.writeText(`${location.origin}/lp/${p.slug}`); toast('تم نسخ رابط صفحة الهبوط'); });
@@ -743,10 +788,15 @@
       const fd = new FormData(f);
       const g = (k) => String(fd.get(k) ?? '').trim();
       if (!g('name')) return toast('اكتب اسم المنتج', 'err');
-      if (g('price') === '') return toast('اكتب سعر المنتج', 'err');
+      const sizes = sizeRows.map((s) => ({ id: s.id || '', label: String(s.label || '').trim(), price: s.price === '' || s.price == null ? '' : Number(s.price) })).filter((s) => s.label || s.price !== '');
+      if (sizes.some((s) => !s.label || s.price === '' || !(s.price >= 0))) return toast('كل حجم لازم له اسم وسعر — أو سيب صف الحجم فاضي خالص', 'err');
+      const supplements = supRows.map((s) => ({ id: s.id || '', title: String(s.title || '').trim(), description: String(s.description || '').trim() })).filter((s) => s.title || s.description);
+      if (supplements.some((s) => !s.title)) return toast('كل ملحق لازم له اسم', 'err');
+      if (!sizes.length && g('price') === '') return toast('اكتب سعر المنتج أو أسعار الأحجام', 'err');
       const body = {
         name: g('name'), author: g('author'), publisher: g('publisher'), description: g('description'), categoryId: g('categoryId'),
-        price: Number(g('price')), oldPrice: Number(g('oldPrice')) || 0, stock: g('stock'), pages: g('pages'), sku: g('sku'), slug: g('slug'),
+        price: g('price') === '' ? Math.min(...sizes.map((s) => s.price)) : Number(g('price')), oldPrice: Number(g('oldPrice')) || 0, stock: g('stock'), pages: g('pages'), sku: g('sku'), slug: g('slug'),
+        grade: g('grade'), sizes, supplements,
         active: !!fd.get('active'), featured: !!fd.get('featured'), images: up.get(),
         landing: { enabled: !!fd.get('lp_enabled'), headline: g('lp_headline'), subheadline: g('lp_sub'), bullets: g('lp_bullets').split('\n'), ctaText: g('lp_cta') },
       };
